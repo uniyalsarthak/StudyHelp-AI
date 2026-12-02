@@ -10,7 +10,7 @@ venv/
 .env
 
 # Vector Database
-vector_db/
+# vector_db/
 
 # Local accounts + chat history
 storage/
