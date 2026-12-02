@@ -12,6 +12,9 @@ venv/
 # Vector Database
 vector_db/
 
+# Local accounts + chat history
+storage/
+
 # OS
 .DS_Store
 Thumbs.db

@@ -13,7 +13,12 @@ An AI-powered educational assistant that answers **Class 12 NCERT** questions us
 -  Multi-turn Conversational AI
 -  Fast inference using Groq API
 -  Prompt Engineering for improved answer quality
--  Streamlit-based interactive interface
+-  Local sign up / sign in with securely hashed passwords
+-  Chat history saved separately for every user and every subject
+-  Redesigned Streamlit interface with subject cards, source citations and saved activity
+-  Two front-ends that share the same data: Streamlit and a vanilla HTML/CSS/JS app
+-  ChatGPT-style web UI with light and dark themes, saved per browser
+-  Flask backend with cookie-based sessions and JSON endpoints
 
 ---
 
@@ -37,7 +42,7 @@ An AI-powered educational assistant that answers **Class 12 NCERT** questions us
         Relevant NCERT Text Chunks
                       │
                       ▼
-          Llama 3.3 70B (Groq API)
+        GPT-OSS 120B (Groq API)
                       │
                       ▼
              Context-Aware Answer
@@ -56,7 +61,7 @@ An AI-powered educational assistant that answers **Class 12 NCERT** questions us
 - LangChain
 - Retrieval-Augmented Generation (RAG)
 - Groq API
-- Llama 3.3 70B
+- GPT-OSS 120B (configurable with `GROQ_MODEL`)
 - Prompt Engineering
 
 ### Embeddings
@@ -76,6 +81,8 @@ An AI-powered educational assistant that answers **Class 12 NCERT** questions us
 ### Frontend
 
 - Streamlit
+- HTML / CSS / JavaScript (vanilla, no build step)
+- Flask (HTTP API + static file server)
 
 ---
 
@@ -90,11 +97,26 @@ StudyHelp-AI/
 │   ├── maths/
 │   └── physics/
 │
+├── frontend/               # HTML/CSS/JS front-end (no build step)
+│   ├── index.html
+│   ├── styles.css
+│   └── app.js
+│
 ├── src/
-│   ├── app.py
+│   ├── app.py              # Streamlit UI
+│   ├── api.py              # Flask backend + static server for frontend/
+│   ├── rag.py              # shared RAG engine (chain, prompt, citations)
+│   ├── storage.py          # accounts, sessions and chat history (SQLite)
 │   ├── book_vectorized.py
 │   └── chatbot_utility.py
 │
+├── .streamlit/
+│   └── config.toml         # Streamlit theme
+│
+├── storage/                # created on first run (local database)
+│   └── studyhelp.db
+│
+├── run.py                  # python run.py web | streamlit
 ├── requirements.txt
 ├── README.md
 ├── .gitignore
@@ -152,6 +174,8 @@ Create a `.env` file.
 ```env
 GROQ_API_KEY=your_api_key
 DEVICE=cpu
+# Optional - defaults to openai/gpt-oss-120b
+GROQ_MODEL=openai/gpt-oss-120b
 ```
 
 If CUDA is available,
@@ -159,6 +183,13 @@ If CUDA is available,
 ```env
 DEVICE=cuda
 ```
+
+> Groq periodically retires models. If you get a `model_not_found` error, list
+> the models available to your key and set `GROQ_MODEL` accordingly:
+>
+> ```bash
+> curl https://api.groq.com/openai/v1/models -H "Authorization: Bearer $GROQ_API_KEY"
+> ```
 
 ---
 
@@ -181,9 +212,80 @@ This will:
 
 ##  Run the Application
 
+StudyHelp ships with **two front-ends**. They share the same `storage/studyhelp.db`
+and `vector_db/` folders, so accounts and conversations carry over when you
+switch between them.
+
+### HTML / CSS / JS front-end (Flask)
+
 ```bash
+python run.py web
+```
+
+Open **http://127.0.0.1:8000**.
+
+### Streamlit front-end
+
+```bash
+python run.py streamlit
+```
+
+Open **http://localhost:8501**.
+
+You can also start the servers directly:
+
+```bash
+python src/api.py
 streamlit run src/app.py
 ```
+
+Both servers can run at the same time. A conversation started in one front-end
+appears in the other after a refresh.
+
+> The web front-end loads Markdown, sanitization and math rendering from a CDN
+> (marked, DOMPurify and KaTeX). Without internet, answers still display as
+> plain text.
+
+The first time you open either app, create an account from the **Create account**
+tab. You are signed in immediately and your session is remembered for 30 days.
+
+### Web API
+
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| `POST` | `/api/auth/signup` | Create an account and start a session |
+| `POST` | `/api/auth/login` | Sign in |
+| `POST` | `/api/auth/logout` | End the current session |
+| `GET` | `/api/me` | Current user |
+| `GET` | `/api/subjects` | Subjects with chapter/message counts |
+| `GET` | `/api/chats/{subject}` | Saved conversation for one subject |
+| `GET` | `/api/chats/{subject}/questions` | The student's saved questions for one subject |
+| `POST` | `/api/chats/{subject}/messages` | Ask a question and get a cited answer |
+| `DELETE` | `/api/chats/{subject}` | Clear the conversation |
+
+---
+
+## 🔐 Accounts & Saved Chats
+
+All account and chat data is stored locally in `storage/studyhelp.db` (SQLite).
+Nothing is sent to an external server except the question/context sent to the
+Groq API when generating an answer.
+
+- **Passwords** are salted and hashed with PBKDF2-SHA256 (260,000 iterations).
+  The plain password is never stored.
+- **Chat history** is scoped by `user_id` + `subject`, so every user gets an
+  independent conversation for Physics, Chemistry, Biology, Maths, etc.
+- **Persistence** - opening a subject reloads its saved conversation from the
+  database, even after closing the app or signing in from another day.
+- **Clear chat** - the sidebar has a "Clear this chat" action that deletes only
+  the current user's conversation for the selected subject.
+- **Sign out** - removes the session token from the database and the browser URL.
+
+`storage/` is git-ignored, so your local accounts and chats are not committed.
+
+> **Note:** sessions are kept in the URL (`?session=...`). This is convenient for
+> a local study app; if you deploy StudyHelp publicly, use HTTPS and consider
+> replacing the query-parameter session with a secure cookie.
 
 ---
 
@@ -210,6 +312,9 @@ streamlit run src/app.py
 - Subject-wise Knowledge Base
 - Conversational Memory
 - Groq LLM Integration
+- Local authentication (sign up / sign in / sign out)
+- Per-user, per-subject chat history
+- Source citations with chapter and page numbers
 
 ---
 
